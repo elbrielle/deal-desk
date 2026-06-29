@@ -1,0 +1,14 @@
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local Claude tooling (not part of the site)
+.claude/
+
+# Node (only if you add tooling later)
+node_modules/
+
+# Personal data, if you ever split it into a config file
+*.local.js

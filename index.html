@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0C1D30" />
+<title>Deal Desk — car-deal grader</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --navy-900:#0C1D30; --navy-850:#10273E; --navy-800:#14304D; --navy-700:#1E3A5F;
+    --field:#0A1A2B; --line:rgba(255,255,255,.10); --line-soft:rgba(255,255,255,.06);
+    --ink:#EAF1F8; --muted:#90A6BC; --faint:#5E768E;
+    --cyan:#27C7E6; --cyan-dim:#3282B8;
+    /* 4-tier grade ramp */
+    --bad:#FF5B6E;       --bad-bg:rgba(255,91,110,.12);
+    --okay:#FFB020;      --okay-bg:rgba(255,176,32,.12);
+    --good:#2ED47A;      --good-bg:rgba(46,212,122,.12);
+    --excellent:#27D7E6; --excellent-bg:rgba(39,215,230,.13);
+    --na:#5E768E;        --na-bg:rgba(94,118,142,.12);
+    --radius:12px;
+    --mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+    --disp:'Space Grotesk',system-ui,sans-serif;
+    --body:'Inter',system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:radial-gradient(120% 80% at 50% -10%, #15324F 0%, var(--navy-900) 60%) fixed,var(--navy-900);
+    color:var(--ink); font-family:var(--body); line-height:1.5;
+    -webkit-font-smoothing:antialiased; padding:0 14px 80px;
+  }
+  .wrap{max-width:1100px;margin:0 auto}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  h1,h2,h3{font-family:var(--disp);font-weight:600;margin:0}
+
+  /* ---- level helpers ---- */
+  .lvl-bad{color:var(--bad)} .lvl-okay{color:var(--okay)} .lvl-good{color:var(--good)}
+  .lvl-excellent{color:var(--excellent)} .lvl-na{color:var(--na)}
+
+  /* ---- status bar ---- */
+  .topbar{position:sticky;top:0;z-index:30;margin:0 -14px 18px;padding:13px 14px;
+    backdrop-filter:blur(10px);background:rgba(12,29,48,.86);border-bottom:1px solid var(--line)}
+  .topbar-inner{max-width:1100px;margin:0 auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .verdict{display:flex;align-items:center;gap:10px;font-family:var(--disp);font-weight:700;font-size:20px;letter-spacing:.3px}
+  .dot{width:13px;height:13px;border-radius:50%;flex:none;box-shadow:0 0 0 4px rgba(255,255,255,.06)}
+  .verdict-sub{font-size:12.5px;color:var(--muted);font-weight:400;font-family:var(--body);max-width:46ch}
+  .top-totals{margin-left:auto;display:flex;gap:18px;text-align:right}
+  .top-totals .lab{font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+  .top-totals .val{font-family:var(--mono);font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+
+  .head{padding:8px 2px 2px}
+  .head h1{font-size:22px}
+  .head p{margin:5px 0 0;color:var(--muted);font-size:13px;max-width:70ch}
+
+  /* ---- panels ---- */
+  .panel{background:var(--navy-800);border:1px solid var(--line);border-radius:var(--radius);margin:16px 0;overflow:hidden}
+  .panel-h{display:flex;align-items:center;gap:10px;padding:13px 15px;cursor:pointer;user-select:none}
+  .panel-h h3{font-size:14px;font-weight:600;flex:1}
+  .chev{transition:transform .2s;color:var(--muted)}
+  .panel.collapsed .chev{transform:rotate(-90deg)}
+  .panel.collapsed .panel-b{display:none}
+  .panel-b{padding:2px 15px 14px}
+  .pf-count{font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .check-row{display:flex;align-items:flex-start;gap:11px;padding:9px 0;border-top:1px solid var(--line-soft)}
+  .check-row:first-child{border-top:0}
+  .check-row label{font-size:13px;color:var(--ink);cursor:pointer;flex:1}
+  .check-row .why{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+  input[type=checkbox]{appearance:none;width:20px;height:20px;border:1.5px solid var(--line);border-radius:6px;background:var(--field);flex:none;margin-top:1px;cursor:pointer;position:relative}
+  input[type=checkbox]:checked{background:var(--cyan);border-color:var(--cyan)}
+  input[type=checkbox]:checked::after{content:"";position:absolute;left:6px;top:2px;width:5px;height:10px;border:solid #06222e;border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+
+  /* ---- rates panel ---- */
+  .rates-grid{display:grid;grid-template-columns:1fr;gap:10px}
+  @media(min-width:560px){.rates-grid{grid-template-columns:1fr 1fr}}
+  .src-note{font-size:11px;color:var(--faint);margin-top:10px}
+  .src-note b{color:var(--muted);font-weight:500}
+
+  /* ---- deal grid ---- */
+  .grid{display:grid;grid-template-columns:1fr;gap:16px}
+  @media(min-width:820px){.grid{grid-template-columns:1fr 1fr}}
+
+  .card{background:var(--navy-800);border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:var(--radius);padding:0;overflow:hidden}
+  .card.bad{border-left-color:var(--bad)} .card.okay{border-left-color:var(--okay)}
+  .card.good{border-left-color:var(--good)} .card.excellent{border-left-color:var(--excellent)}
+  .card-h{display:flex;align-items:flex-start;gap:10px;padding:13px 14px 10px}
+  .name-in{font-size:15px;font-weight:600;font-family:var(--disp);color:var(--ink);background:transparent;border:0;border-bottom:1px dashed transparent;padding:2px 0;width:100%;outline:none}
+  .name-in:focus{border-bottom-color:var(--cyan-dim)}
+  .sub-in{font-size:11px;color:var(--muted);font-family:var(--mono);background:transparent;border:0;border-bottom:1px dashed transparent;padding:1px 0;width:100%;outline:none;margin-top:2px}
+  .sub-in:focus{border-bottom-color:var(--cyan-dim)}
+  .pill{flex:none;font-family:var(--disp);font-weight:700;font-size:11.5px;letter-spacing:.4px;padding:5px 10px;border-radius:999px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .pill.bad{color:var(--bad);background:var(--bad-bg)} .pill.okay{color:var(--okay);background:var(--okay-bg)}
+  .pill.good{color:var(--good);background:var(--good-bg)} .pill.excellent{color:var(--excellent);background:var(--excellent-bg)}
+  .pill.na{color:var(--na);background:var(--na-bg)}
+  .x-deal{flex:none;background:transparent;border:0;color:var(--faint);font-size:20px;line-height:1;cursor:pointer;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:8px;margin:-6px -8px -6px 0}
+  .x-deal:hover{color:var(--bad);background:var(--bad-bg)}
+  .x-deal:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+
+  /* ---- grade hero ---- */
+  .grade{margin:0 14px;padding:13px 14px;border-radius:10px;background:var(--navy-850);border:1px solid var(--line-soft)}
+  .grade.bad{background:var(--bad-bg);border-color:rgba(255,91,110,.25)}
+  .grade.okay{background:var(--okay-bg);border-color:rgba(255,176,32,.25)}
+  .grade.good{background:var(--good-bg);border-color:rgba(46,212,122,.25)}
+  .grade.excellent{background:var(--excellent-bg);border-color:rgba(39,215,230,.3)}
+  .g-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .g-word{font-family:var(--disp);font-weight:700;font-size:25px;letter-spacing:.5px}
+  .g-score{font-family:var(--mono);font-size:18px;font-weight:600;color:var(--muted)}
+  .g-score .g-100{font-size:11px;color:var(--faint)}
+  .g-meter{display:flex;gap:5px;margin:9px 0 8px}
+  .seg{flex:1;height:6px;border-radius:3px;background:currentColor;opacity:.16}
+  .seg.bad{color:var(--bad)} .seg.okay{color:var(--okay)} .seg.good{color:var(--good)} .seg.excellent{color:var(--excellent)}
+  .seg.on{opacity:1;box-shadow:0 0 9px 0 currentColor}
+  .g-why{font-size:12.5px;color:var(--ink);opacity:.92}
+  .g-why b{color:var(--cyan)}
+
+  /* ---- dimension chips ---- */
+  .dims{display:flex;flex-wrap:wrap;gap:6px;padding:11px 14px 2px}
+  .chip{font-size:11px;font-weight:600;padding:4px 9px;border-radius:999px;display:inline-flex;align-items:center;gap:5px;border:1px solid transparent}
+  .chip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+  .chip.bad{color:var(--bad);background:var(--bad-bg)} .chip.okay{color:var(--okay);background:var(--okay-bg)}
+  .chip.good{color:var(--good);background:var(--good-bg)} .chip.excellent{color:var(--excellent);background:var(--excellent-bg)}
+  .chip.na{color:var(--na);background:var(--na-bg)}
+  .chip .cv{color:var(--ink);opacity:.55;font-weight:500}
+
+  /* ---- output stats ---- */
+  .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1px;background:var(--line-soft);margin:13px 0 4px;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}
+  .stat{background:var(--navy-800);padding:10px 13px}
+  .stat .s-lab{font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+  .stat .s-val{font-family:var(--mono);font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:3px}
+  .stat .s-val.big{font-size:18px}
+  .hint{padding:3px 15px 0;font-size:11px;color:var(--faint)}
+  .hint b{color:var(--okay)}
+
+  /* the optional "selling needed for target" callout */
+  .need{margin:10px 14px 0;padding:9px 12px;border-radius:9px;background:var(--field);border:1px dashed var(--line);font-size:12px;color:var(--muted)}
+  .need b{font-family:var(--mono);color:var(--cyan);font-weight:600}
+  .need.met b{color:var(--good)}
+
+  /* ---- inputs ---- */
+  .fields{padding:12px 14px 6px}
+  .fgroup{margin-top:13px}
+  .fgroup:first-child{margin-top:0}
+  .fg-lab{font-size:10.5px;letter-spacing:.7px;text-transform:uppercase;color:var(--cyan-dim);font-weight:600;margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  .fg-lab::after{content:"";height:1px;flex:1;background:var(--line-soft)}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .f{display:flex;flex-direction:column;gap:4px;margin-bottom:9px}
+  .f.full{grid-column:1/-1}
+  .f label{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .f label .bench{color:var(--cyan-dim);font-size:9.5px;letter-spacing:.4px;text-transform:uppercase;font-weight:600;margin-left:auto}
+  .inwrap{position:relative;display:flex;align-items:center}
+  .inwrap .pre{position:absolute;left:10px;color:var(--faint);font-family:var(--mono);font-size:13px;pointer-events:none}
+  .inwrap .suf{position:absolute;right:11px;color:var(--faint);font-family:var(--mono);font-size:12px;pointer-events:none}
+  input[type=text],input[type=number],select{
+    width:100%;height:42px;background:var(--field);border:1px solid var(--line);border-radius:9px;
+    color:var(--ink);font-family:var(--mono);font-size:14px;font-variant-numeric:tabular-nums;
+    padding:0 10px 0 22px;outline:none;transition:border-color .15s,box-shadow .15s;-moz-appearance:textfield}
+  input.nopre{padding-left:10px}
+  select{padding-left:10px;font-family:var(--body);font-size:13px;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' stroke='%2390A6BC' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center}
+  input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  input:focus,select:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(39,199,230,.16)}
+  input.flagged{border-color:var(--bad);box-shadow:0 0 0 3px rgba(255,91,110,.14)}
+  .mini{font-size:11px;color:var(--cyan);cursor:pointer;text-decoration:underline;text-underline-offset:2px;background:none;border:0;font-family:var(--body);padding:8px 6px;margin:-8px -6px}
+  .mini:focus-visible{outline:2px solid var(--cyan);outline-offset:1px;border-radius:4px}
+  .inline-toggle{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted);margin:2px 0 4px}
+  .inline-toggle input{margin:0}
+
+  /* ---- flags ---- */
+  .flags{padding:4px 14px 14px}
+  .flag{display:flex;gap:9px;align-items:flex-start;font-size:12.5px;padding:8px 11px;border-radius:9px;margin-top:8px}
+  .flag .ic{font-family:var(--disp);font-weight:700;flex:none;font-size:13px;line-height:1.3}
+  .flag.good{background:var(--good-bg);color:#9fe9c4} .flag.good .ic{color:var(--good)}
+  .flag.excellent{background:var(--excellent-bg);color:#a5ecf3} .flag.excellent .ic{color:var(--excellent)}
+  .flag.okay{background:var(--okay-bg);color:#ffd98a} .flag.okay .ic{color:var(--okay)}
+  .flag.bad{background:var(--bad-bg);color:#ffb3bd} .flag.bad .ic{color:var(--bad)}
+
+  /* ---- combined ---- */
+  .combined{margin-top:16px;background:linear-gradient(180deg,var(--navy-800),var(--navy-850));border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .combined h3{font-size:14px;margin-bottom:12px}
+  .csum{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(min-width:560px){.csum{grid-template-columns:repeat(4,1fr)}}
+  .cstat{background:var(--field);border-radius:10px;padding:12px 13px}
+  .cstat .s-lab{font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+  .cstat .s-val{font-family:var(--mono);font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:4px}
+
+  .actions{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .btn{font-family:var(--body);font-size:13px;font-weight:500;color:var(--ink);background:var(--navy-800);border:1px solid var(--line);border-radius:9px;padding:10px 14px;cursor:pointer;transition:background .15s,border-color .15s}
+  .btn:hover{background:var(--navy-700)}
+  .btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  .panel-h:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px;border-radius:var(--radius)}
+  .btn.primary{background:rgba(39,199,230,.14);border-color:var(--cyan-dim);color:#bfeefa}
+  .btn.primary:hover{background:rgba(39,199,230,.22)}
+  .btn.warn:hover{border-color:var(--bad);color:#ffb3bd}
+  .save-note{font-size:11.5px;color:var(--faint);margin-left:auto}
+
+  .posture{margin-top:16px}
+  .posture .panel-b{font-size:13px;color:var(--ink)}
+  .script{background:var(--field);border:1px solid var(--line-soft);border-left:3px solid var(--cyan);border-radius:0 9px 9px 0;padding:12px 14px;margin:4px 0 12px;font-size:13px;line-height:1.6;color:#cfe0ef}
+  .posture ul{margin:0;padding-left:18px;color:var(--muted);font-size:12.5px}
+  .posture li{margin:5px 0}
+  .posture li b{color:var(--ink);font-weight:600}
+
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<h2 class="sr">Interactive calculator that grades one or more car deals bad, okay, good, or excellent against 2026 market benchmarks.</h2>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div>
+      <div class="verdict"><span class="dot" id="ov-dot"></span><span id="ov-text">—</span></div>
+      <div class="verdict-sub" id="ov-sub">Add a deal and start typing the dealer's numbers</div>
+    </div>
+    <div class="top-totals">
+      <div><div class="lab">Combined / mo</div><div class="val" id="ov-mo">$0</div></div>
+      <div><div class="lab">Cash due</div><div class="val" id="ov-cash">$0</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="head">
+    <h1>Deal desk</h1>
+    <p>Plug in the dealer's live numbers. Each deal gets graded <b style="color:var(--bad)">bad</b> · <b style="color:var(--okay)">okay</b> · <b style="color:var(--good)">good</b> · <b style="color:var(--excellent)">excellent</b> across price, rate, fees, add-ons, and trade — benchmarked to mid-2026 market data. Green/cyan means you're winning.</p>
+  </div>
+
+  <!-- today's market reference rates -->
+  <div class="panel collapsed" id="rates">
+    <div class="panel-h" data-toggle="rates">
+      <h3>Today's market rates &amp; how grading works</h3>
+      <span class="chev">▾</span>
+    </div>
+    <div class="panel-b">
+      <p style="font-size:12.5px;color:var(--muted);margin:4px 0 12px">APR is graded against the average rate for the buyer's credit tier (set per deal). These defaults are the June 2026 national averages — edit them if you know your dealer's lender quote. Everything saves on this device.</p>
+      <div class="rates-grid" id="rates-grid"></div>
+      <div class="src-note" id="src-note"></div>
+    </div>
+  </div>
+
+  <!-- preflight -->
+  <div class="panel" id="preflight">
+    <div class="panel-h" data-toggle="preflight">
+      <h3>Pre-flight — confirm before you sign</h3>
+      <span class="pf-count" id="pf-count">0 / 5</span>
+      <span class="chev">▾</span>
+    </div>
+    <div class="panel-b" id="pf-list"></div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="actions">
+    <button class="btn primary" id="add">+ Add a deal</button>
+    <button class="btn" id="reset">Reset to seeded deals</button>
+    <button class="btn" id="stress">Stress test: APR → 6.9%</button>
+    <button class="btn warn" id="scrub">Scrub personal data</button>
+    <span class="save-note" id="save-note">Changes save on this device</span>
+  </div>
+
+  <div class="combined" id="combined" hidden>
+    <h3>Combined package <span style="font-weight:400;color:var(--muted);font-size:12px" id="c-count"></span></h3>
+    <div class="csum">
+      <div class="cstat"><div class="s-lab">Total financed</div><div class="s-val mono" id="c-fin">$0</div></div>
+      <div class="cstat"><div class="s-lab">Total monthly</div><div class="s-val mono" id="c-mo">$0</div></div>
+      <div class="cstat"><div class="s-lab">Cash due at signing</div><div class="s-val mono" id="c-cash">$0</div></div>
+      <div class="cstat"><div class="s-lab">F&amp;I products</div><div class="s-val mono" id="c-prod">$0</div></div>
+    </div>
+  </div>
+
+  <div class="panel posture collapsed" id="posture">
+    <div class="panel-h" data-toggle="posture">
+      <h3>Desk script &amp; guardrails</h3>
+      <span class="chev">▾</span>
+    </div>
+    <div class="panel-b">
+      <div class="script">"I'm buying on out-the-door price, not monthly payment. Itemize every line per VIN. Lock the rate and the price in writing before we talk products. Make the numbers work and we sign today."</div>
+      <ul>
+        <li><b>One number that matters:</b> out-the-door / amount financed. Not the monthly, not the selling price alone.</li>
+        <li><b>At 0%, every $60 of price ≈ $1/month.</b> Lets you do desk math in your head.</li>
+        <li><b>Itemize everything.</b> OTD per VIN, every product on its own line. The blend is how markup hides.</li>
+        <li><b>Target comes from price, never from cash down.</b> A forced down payment doesn't make a deal good.</li>
+        <li><b>Rate is the hinge.</b> The dealer can mark up your loan by 1–2.5 pts. Lock the rate in writing before agreeing to products.</li>
+        <li><b>Add-ons are optional.</b> GAP is ~$200–400 at a credit union; a VSC is 50–70% cheaper third-party. You can decline or buy later.</li>
+        <li><b>Keep contracts separate.</b> Don't let a clean deal absorb another car's negative equity.</li>
+      </ul>
+    </div>
+  </div>
+
+  <p style="font-size:11px;color:var(--faint);margin-top:18px;max-width:80ch">
+    Estimates only — not financial advice. Tax is a clean-rate model; type the buyer's-order figure via the “auto” toggle for the exact amount. Benchmarks reflect mid-2026 national averages and are editable.
+  </p>
+</div>
+
+<script>
+"use strict";
+
+/* =====================================================================
+   CONFIG — research-backed defaults (mid-2026). All editable in the UI
+   or here. Sources: Experian State of the Auto Finance Market (Q3'25),
+   Edmunds & Bankrate (Jun '26), FTC CARS Rule, Texas Comptroller, CarEdge.
+   ===================================================================== */
+const CONFIG = {
+  asOf: "June 2026",
+  source: "Experian · Edmunds · Bankrate · FTC · Texas Comptroller",
+  // Avg APR by condition + credit tier (annual %). Buyer's rate graded vs these.
+  aprTiers: {
+    new:  { superPrime:4.66, prime:6.27, nearPrime:9.57, subprime:13.17 },
+    used: { superPrime:7.70, prime:9.98, nearPrime:14.49, subprime:19.42 }
+  },
+  promoAprMax: 2.9,    // <= this = manufacturer-subsidized / excellent
+  aprOkayDelta: 0.5,   // within market+0.5 ≈ at market
+  aprBadDelta: 2.0,    // > market+2.0 = likely rate markup (bad)
+  term: { warn:72, cap:84 },   // >=84 caps the deal at "okay"; >84 is a hard stop
+  // Price grade: discount off MSRP (or vs market price if entered)
+  price: { excellentPct:0.08, goodPct:0.03, okayPct:0.02, vsMktExcellent:0.97, vsMktOkay:1.03, vsMktStop:1.10 },
+  // Fees (Texas-anchored: $225 presumed-reasonable doc-fee cap)
+  fees: { docGreat:150, docReasonable:225, docHigh:400, docEgregious:800 },
+  // F&I add-ons fair ceilings (a rip-off-tier add-on caps the whole deal at "okay")
+  addons: { gapFair:500, gapOkay:700, gapRipoff:800, vscFair:2500, vscOkay:3000, vscRipoff:4000, otherFair:300, otherHigh:1000 },
+  trade: { fairPct:0.95, lowballPct:0.90 },
+  tax: { defaultRate:0.0625, defaultRatePct:6.25, noCreditStates:["CA","HI","VA","DC"] },
+  weights: { price:38, apr:24, addons:16, fees:10, trade:12 },
+  bands: { excellent:85, good:70, okay:50 }
+};
+
+const TIER_LABELS = {
+  superPrime:"Super-prime (781+)", prime:"Prime (661–780)",
+  nearPrime:"Near-prime (601–660)", subprime:"Subprime (≤600)"
+};
+
+const PREFLIGHT = [
+  {id:"vehicle", t:"Vehicle is physically on the lot",        w:"Confirm the VIN in person — online listings lag and can show sold/available wrong."},
+  {id:"price",   t:"Out-the-door price is in writing",        w:"Get a buyer's order with every line itemized, not a monthly payment."},
+  {id:"rate",    t:"APR / credit tier confirmed in writing",  w:"The rate is the hinge. The dealer can mark up the lender's buy rate — get the approved rate documented."},
+  {id:"addons",  t:"Add-on prices, terms & cancellation",     w:"GAP/VSC are optional and cheaper elsewhere. Confirm price, what's covered, and how to cancel for a refund."},
+  {id:"payoff",  t:"Trade payoff is a current 10-day payoff",  w:"If trading, use the lender's official 10-day payoff, not an estimate — and watch for negative equity."}
+];
+
+/* ---- seed deals (your real numbers — per your call) ---- */
+function seedDeals(){
+  return [
+    { id:"d1", name:"You — Marina Blue LT", sub:"VIN …189260",
+      condition:"new", creditTier:"prime",
+      selling:24335, msrp:0, market:0, incentives:0,
+      doc:225, gov:191, tax:452.69, taxAuto:false, taxRate:6.25, tradeTaxCredit:true,
+      hasTrade:true, tradeAllow:18000, payoff:21283.05, tradeAcv:0,
+      vsc:0, gap:0, other:0, otherItem:true,
+      apr:0, term:60, cashDown:0, target:28486.74 },
+    { id:"d2", name:"Wife — Mosaic Black LT", sub:"VIN …188798",
+      condition:"new", creditTier:"prime",
+      selling:24165, msrp:0, market:0, incentives:0,
+      doc:225, gov:191, tax:0, taxAuto:true, taxRate:6.25, tradeTaxCredit:true,
+      hasTrade:false, tradeAllow:0, payoff:0, tradeAcv:0,
+      vsc:0, gap:0, other:0, otherItem:true,
+      apr:0, term:60, cashDown:0, target:24000 }
+  ];
+}
+function blankDeal(id){
+  return { id, name:"New deal", sub:"",
+    condition:"new", creditTier:"prime",
+    selling:0, msrp:0, market:0, incentives:0,
+    doc:0, gov:0, tax:0, taxAuto:true, taxRate:CONFIG.tax.defaultRatePct, tradeTaxCredit:true,
+    hasTrade:false, tradeAllow:0, payoff:0, tradeAcv:0,
+    vsc:0, gap:0, other:0, otherItem:true,
+    apr:0, term:60, cashDown:0, target:0 };
+}
+function neutralize(){
+  return [
+    { id:"d1", name:"Deal 1", sub:"VIN …XXXXXX",
+      condition:"new", creditTier:"prime",
+      selling:25000, msrp:0, market:0, incentives:0,
+      doc:225, gov:190, tax:0, taxAuto:true, taxRate:6.25, tradeTaxCredit:true,
+      hasTrade:false, tradeAllow:0, payoff:0, tradeAcv:0,
+      vsc:0, gap:0, other:0, otherItem:true,
+      apr:0, term:60, cashDown:0, target:0 }
+  ];
+}
+
+let state = { deals: seedDeals(), rates: structuredClone(CONFIG.aprTiers), promoAprMax: CONFIG.promoAprMax,
+              preflight:{}, panels:{rates:false, preflight:true, posture:false} };
+
+/* ---- helpers ---- */
+const $=s=>document.querySelector(s);
+const $$=s=>Array.from(document.querySelectorAll(s));
+const usd=(n,dec=0)=>(n<0?"-$":"$")+Math.abs(n).toLocaleString("en-US",{minimumFractionDigits:dec,maximumFractionDigits:dec});
+const num=v=>{const n=parseFloat(String(v).replace(/[^0-9.\-]/g,""));return isNaN(n)?0:n;};
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LWORD={bad:"BAD",okay:"OKAY",good:"GOOD",excellent:"EXCELLENT",na:"—"};
+const LSHORT={bad:"Bad",okay:"Okay",good:"Good",excellent:"Excellent",na:"—"};
+const LRANK={bad:1,okay:2,good:3,excellent:4};
+const scoreToLevel=s=>s>=CONFIG.bands.excellent?"excellent":s>=CONFIG.bands.good?"good":s>=CONFIG.bands.okay?"okay":"bad";
+const BANDS=[["bad",0,CONFIG.bands.okay-1],["okay",CONFIG.bands.okay,CONFIG.bands.good-1],["good",CONFIG.bands.good,CONFIG.bands.excellent-1],["excellent",CONFIG.bands.excellent,100]];
+function clampToBand(score,level){ const b=BANDS.find(x=>x[0]===level); if(!b||score==null) return score; return Math.max(b[1],Math.min(b[2],Math.round(score))); }
+
+/* =====================================================================
+   MONEY MATH — preserved from the verified worksheet engine.
+   estTax/sellingNeeded generalized for taxRate + trade-tax-credit, but
+   default (0.0625, credit on) reproduces the original figures to the penny.
+   ===================================================================== */
+function rateOf(d){ const r=num(d.taxRate); return r>0 ? r/100 : CONFIG.tax.defaultRate; }  // taxRate stored as percent
+// Trade values only count when "I'm trading in" is on, so unchecking removes the trade from the math.
+function tAllow(d){ return d.hasTrade===true ? num(d.tradeAllow) : 0; }
+function tPayoff(d){ return d.hasTrade===true ? num(d.payoff) : 0; }
+function tAcv(d){ return d.hasTrade===true ? num(d.tradeAcv) : 0; }
+function estTax(d){
+  const credit = d.tradeTaxCredit!==false;
+  const base = num(d.selling) + num(d.doc) - (credit?tAllow(d):0);
+  return Math.max(0, base) * rateOf(d);
+}
+function taxOf(d){ return d.taxAuto ? estTax(d) : num(d.tax); }
+function cashOTD(d){ return num(d.selling)+num(d.doc)+num(d.gov)+taxOf(d)+num(d.vsc)+num(d.gap)+num(d.other); }
+function financed(d){ return cashOTD(d)-tAllow(d)+tPayoff(d)-num(d.cashDown); }
+function productSum(d){ return num(d.vsc)+num(d.gap)+num(d.other); }
+function targetBasis(d){ return financed(d)-productSum(d); }
+function monthly(p,apr,term){ if(p<=0||term<=0)return 0; const r=apr/100/12; return r===0? p/term : p*r*Math.pow(1+r,term)/(Math.pow(1+r,term)-1); }
+function payment(d){ return monthly(financed(d), num(d.apr), num(d.term)); }
+function negEquity(d){ return tPayoff(d)-tAllow(d); }
+function tradeTaxSavings(d){ return (d.tradeTaxCredit!==false) ? tAllow(d)*rateOf(d) : 0; }
+function sellingNeeded(d){
+  const credit = d.tradeTaxCredit!==false, rate = rateOf(d);
+  const allow=tAllow(d), payoff=tPayoff(d);
+  const fixed = num(d.doc)+num(d.gov)-allow+payoff-num(d.cashDown);
+  let need;
+  if(d.taxAuto){
+    const creditTerm = credit ? (num(d.doc)-allow) : num(d.doc);
+    need = (num(d.target) - fixed - rate*creditTerm) / (1+rate);
+    // estTax clamps the taxable base at 0; if the solved price drives the base negative, tax is 0
+    if(need + num(d.doc) - (credit?allow:0) < 0) need = num(d.target) - fixed;
+  } else {
+    need = num(d.target) - num(d.tax) - fixed;
+  }
+  return need;
+}
+
+/* =====================================================================
+   GRADING ENGINE — each dimension returns {key,label,level,score,note,stop}
+   level 'na' = not enough info, excluded from the weighted roll-up.
+   ===================================================================== */
+function marketApr(d){
+  const cond = d.condition==="used"?"used":"new";
+  const tier = d.creditTier||"prime";
+  const t = (state.rates[cond]||CONFIG.aprTiers[cond]);
+  return t[tier] ?? t.prime;
+}
+function gradePrice(d){
+  const selling=num(d.selling), msrp=num(d.msrp), market=num(d.market);
+  const inc=Math.max(0, num(d.incentives));
+  if(selling<=0 || (!msrp && !market))
+    return {key:"price",label:"Price",level:"na",score:null,note:"Add MSRP or a market price to grade the price"};
+  if(msrp && selling>msrp)
+    return {key:"price",label:"Price",level:"bad",score:5,stop:true,note:`${usd(selling-msrp)} over MSRP — market adjustment/ADM. Get it removed or walk.`};
+  const eff = Math.max(0, selling - inc);
+  let score, note;
+  if(market){
+    const r = eff/market, diff = eff-market;
+    if(r>CONFIG.price.vsMktStop)
+      return {key:"price",label:"Price",level:"bad",score:8,stop:true,note:`${usd(diff)} over the market price — walk it back`};
+    score = r<=CONFIG.price.vsMktExcellent?95 : r<=1.0?80 : r<=CONFIG.price.vsMktOkay?56 : 30;
+    note = (diff<=0?`${usd(-diff)} under`:`${usd(diff)} over`)+` market price`+(inc>0?` (after ${usd(inc)} incentives)`:"");
+  } else {
+    const disc = (msrp-eff)/msrp;
+    score = disc>=CONFIG.price.excellentPct?95 : disc>=CONFIG.price.goodPct?80 : disc>=CONFIG.price.okayPct?58 : disc>0?45 : 35;
+    note = `${(disc*100).toFixed(1)}% off MSRP (${usd(msrp-eff)})`+(inc>0?` incl. incentives`:"");
+  }
+  return {key:"price",label:"Price",level:scoreToLevel(score),score,note};
+}
+function gradeApr(d){
+  const apr=num(d.apr), term=num(d.term), mkt=marketApr(d);
+  let score, note, stop=false, cap=null;
+  if(apr<=state.promoAprMax){
+    if(apr===0){ score=100; note="0% APR — manufacturer-subsidized, unbeatable"; }
+    else { score=95; note=`${apr}% — promo-level, below your ${mkt}% market rate`; }
+  } else {
+    const delta = apr-mkt;
+    if(delta<=0){ score=86; note=`${apr}% at/under your ${mkt}% market rate`; }
+    else if(delta<=CONFIG.aprOkayDelta){ score=72; note=`${apr}% ≈ your ${mkt}% market rate`; }
+    else if(delta<=CONFIG.aprBadDelta){ score=52; note=`${apr}% is ${delta.toFixed(1)} pts over your ${mkt}% market rate`; }
+    else { score=22; note=`${apr}% is ${delta.toFixed(1)} pts over your ${mkt}% market rate — likely a rate markup`; }
+  }
+  if(term>CONFIG.term.cap){ stop=true; cap="bad"; score=Math.min(score,20); note+=` · ${term}-mo term far too long`; }
+  else if(term>=CONFIG.term.cap){ cap="okay"; score=Math.min(score,52); note+=` · ${term}-mo term is long — caps this deal at okay`; }
+  else if(term>CONFIG.term.warn){ score=Math.min(score,62); note+=` · ${term}-mo term is on the long side`; }
+  return {key:"apr",label:"APR",level: stop?"bad":scoreToLevel(score),score,note,stop,cap};
+}
+function gradeAddons(d){
+  const vsc=num(d.vsc), gap=num(d.gap), other=num(d.other), sum=vsc+gap+other;
+  if(sum===0) return {key:"addons",label:"Add-ons",level:"na",score:null,note:"None added"};
+  let score=100, stop=false, cap=null; const notes=[];
+  if(gap>0){
+    if(gap>CONFIG.addons.gapRipoff){ score-=65; cap="okay"; notes.push(`GAP ${usd(gap)} — rip-off (a credit union has it for ~$200–400)`); }
+    else if(gap>CONFIG.addons.gapOkay){ score-=55; notes.push(`GAP ${usd(gap)} — overpriced, shop your credit union`); }
+    else if(gap>CONFIG.addons.gapFair){ score-=35; notes.push(`GAP ${usd(gap)} over fair — negotiable`); }
+  }
+  if(vsc>0){
+    if(vsc>CONFIG.addons.vscRipoff){ score-=65; cap="okay"; notes.push(`VSC ${usd(vsc)} — rip-off (third-party is 50–70% less)`); }
+    else if(vsc>CONFIG.addons.vscOkay){ score-=55; notes.push(`VSC ${usd(vsc)} — marked up, buy third-party after`); }
+    else if(vsc>CONFIG.addons.vscFair){ score-=35; notes.push(`VSC ${usd(vsc)} slightly high`); }
+  }
+  if(other>0 && !d.otherItem){ score-=50; stop=true; notes.push(`${usd(other)} add-on not itemized — demand the line items`); }
+  else if(other>CONFIG.addons.otherHigh){ score-=55; cap="okay"; notes.push(`${usd(other)} in extra add-ons — mostly refusable junk (nitrogen, etch, paint, prep)`); }
+  else if(other>CONFIG.addons.otherFair){ score-=30; notes.push(`${usd(other)} other add-on — often refusable`); }
+  else if(other>0){ score-=10; notes.push(`${usd(other)} other add-on — often refusable`); }
+  score=Math.max(score,0);
+  return {key:"addons",label:"Add-ons",level: stop?"bad":scoreToLevel(score),score,note: notes.length?notes.join(" · "):`${usd(sum)} in products, fairly priced`,stop,cap};
+}
+function gradeFees(d){
+  const doc=num(d.doc); let score, note;
+  if(doc<=CONFIG.fees.docGreat){ score=100; note=`Doc ${usd(doc)} — near actual cost`; }
+  else if(doc<=CONFIG.fees.docReasonable){ score=86; note=`Doc ${usd(doc)} — within TX $225 cap`; }
+  else if(doc<=CONFIG.fees.docHigh){ score=58; note=`Doc ${usd(doc)} over TX $225 cap — push back`; }
+  else if(doc<=CONFIG.fees.docEgregious){ score=32; note=`Doc ${usd(doc)} — excessive`; }
+  else { score=12; note=`Doc ${usd(doc)} — egregious`; }
+  return {key:"fees",label:"Fees",level:scoreToLevel(score),score,note};
+}
+function gradeTrade(d){
+  if(d.hasTrade!==true) return {key:"trade",label:"Trade",level:"na",score:null,note:"No trade"};
+  const allow=num(d.tradeAllow), acv=num(d.tradeAcv);
+  if(allow<=0) return {key:"trade",label:"Trade",level:"na",score:null,note:"Enter your trade allowance"};
+  if(acv<=0) return {key:"trade",label:"Trade",level:"na",score:null,note:"Add your trade's value (KBB/Carvana offer) to grade it"};
+  const r=allow/acv; let score, note;
+  if(r>=1.0){ score=95; note=`Allowance ${usd(allow-acv)} over your ${usd(acv)} value`; }
+  else if(r>=CONFIG.trade.fairPct){ score=80; note=`Within ${usd(acv-allow)} of your ${usd(acv)} value`; }
+  else if(r>=CONFIG.trade.lowballPct){ score=55; note=`${usd(acv-allow)} under your ${usd(acv)} value`; }
+  else { score=28; note=`${usd(acv-allow)} under your value — lowball, consider selling privately`; }
+  return {key:"trade",label:"Trade",level:scoreToLevel(score),score,note};
+}
+function gradeDeal(d){
+  const dims=[gradePrice(d),gradeApr(d),gradeAddons(d),gradeFees(d),gradeTrade(d)];
+  // An empty shell (no selling price) isn't a deal yet — don't grade it "excellent" off default 0% APR.
+  if(num(d.selling)<=0)
+    return {level:"na", score:null, dims, stops:[], checks:[], goods:[], priceNa:true, empty:true};
+
+  const W=CONFIG.weights; let wsum=0, ssum=0;
+  dims.forEach(x=>{ if(x.score!=null){ const w=W[x.key]||0; wsum+=w; ssum+=w*x.score; } });
+  let score = wsum? ssum/wsum : null;
+  let level = score==null? "na" : scoreToLevel(score);
+  if(dims.some(x=>x.stop)) level="bad";
+  // dimension caps: term>=84 or a rip-off add-on holds the deal at "okay"; term>84 is a hard stop
+  const caps = dims.map(x=>x.cap).filter(Boolean);
+  if(caps.includes("bad")) level="bad";
+  else if(caps.includes("okay") && level!=="na" && LRANK[level]>LRANK.okay) level="okay";
+
+  const stops=[], checks=[], goods=[];
+  dims.forEach(x=>{
+    if(x.level==="na") return;
+    if(x.stop || x.level==="bad") stops.push({t:`${x.label}: ${x.note}`,lvl:"bad"});
+    else if(x.level==="okay") checks.push({t:`${x.label}: ${x.note}`,lvl:"okay"});
+    else goods.push({t:`${x.label}: ${x.note}`,lvl:x.level});
+  });
+  // cross-cutting flags (advisory — they inform, dimensions drive the grade)
+  const ne=negEquity(d);
+  if(ne>0) checks.push({t:`${usd(ne)} negative equity rolled into the loan — watch it`,lvl:"okay"});
+  if(num(d.cashDown)>0) checks.push({t:"Cash down in use — a good price shouldn't need a forced down payment",lvl:"okay"});
+  const tts=tradeTaxSavings(d);
+  if(tts>0) goods.push({t:`Trade saves ${usd(tts)} in sales tax (taxed on price minus trade)`,lvl:"good"});
+
+  // Price is 38% of the grade and the #1 factor. Without it we can't honestly claim "excellent".
+  const priceNa = dims.find(x=>x.key==="price").level==="na";
+  if(priceNa){
+    if(level!=="na" && LRANK[level]>LRANK.good) level="good";
+    checks.unshift({t:"Add the MSRP or a fair market price — price is the biggest factor and isn't graded yet",lvl:"okay"});
+  }
+
+  return {level, score, dims, stops, checks, goods, priceNa};
+}
+
+/* =====================================================================
+   RENDER
+   ===================================================================== */
+function chipHTML(x){
+  return `<span class="chip ${x.level}">${esc(x.label)} <span class="cv">${LSHORT[x.level]}</span></span>`;
+}
+function meterHTML(level){
+  return ["bad","okay","good","excellent"].map(b=>`<span class="seg ${b}${b===level?" on":""}"></span>`).join("");
+}
+function whyLine(g, d){
+  if(g.empty) return "Enter the selling price to start grading this deal.";
+  if(g.level==="na") return "Enter the deal's numbers to get a grade.";
+  if(g.level==="bad") return g.stops[0] ? g.stops[0].t : "A hard problem — see the red flags below.";
+  if(g.priceNa) return "<b>Add the MSRP</b> to grade price — the biggest factor isn't scored yet.";
+  if(g.level==="okay") return g.stops[0] ? g.stops[0].t : (g.checks[0] ? g.checks[0].t : "Close — tighten the flagged items.");
+  if(g.level==="excellent") return g.goods[0] ? `<b>Excellent.</b> ${g.goods[0].t}` : "<b>Excellent</b> across the board.";
+  return g.goods[0] ? `<b>Good deal.</b> ${g.goods[0].t}` : "Solid — no problems flagged.";
+}
+
+function numField(id,f,d){
+  const sid=esc(id), full=f.full?" full":"";
+  const taxAuto = f.k==="tax" && d.taxAuto;
+  let val = taxAuto ? taxOf(d).toFixed(2) : d[f.k];
+  const disp=(typeof val==="number")?(Number.isInteger(val)?val:val.toFixed(2)):val;
+  const lab = taxAuto ? "Tax (est.)" : f.lab;
+  const bench=f.bench?`<span class="bench">${esc(f.bench)}</span>`:"";
+  const taxBtn=f.k==="tax"?`<button class="mini" type="button" data-tax="${sid}">${d.taxAuto?"auto ✓":"manual"}</button>`:"";
+  const right=bench||taxBtn?`<span style="margin-left:auto;display:flex;gap:8px;align-items:center">${bench}${taxBtn}</span>`:"";
+  const pre = f.pct?`<span class="suf">%</span>`:`<span class="pre">$</span>`;
+  const cls = f.pct?"nopre":"";
+  const ro = taxAuto ? " readonly" : "";
+  const dim = taxAuto ? ' style="opacity:.65"' : "";
+  return `<div class="f${full}"><label>${esc(lab)}${right}</label>
+    <div class="inwrap">${pre}
+    <input type="text" inputmode="decimal" class="${cls}" data-deal="${sid}" data-field="${esc(f.k)}" value="${esc(disp)}"${ro}${dim}/></div></div>`;
+}
+function selField(id,f,d){
+  const sid=esc(id);
+  const opts=f.opts.map(o=>`<option value="${esc(o.v)}"${String(d[f.k])===String(o.v)?" selected":""}>${esc(o.t)}</option>`).join("");
+  return `<div class="f${f.full?" full":""}"><label>${esc(f.lab)}</label><select data-deal="${sid}" data-field="${esc(f.k)}" data-kind="${esc(f.kind||"num")}">${opts}</select></div>`;
+}
+function rowHTML(id,fields,d){
+  return `<div class="row">${fields.map(f=>f.type==="select"?selField(id,f,d):numField(id,f,d)).join("")}</div>`;
+}
+
+function cardHTML(d){
+  const g=gradeDeal(d);
+  const sid=esc(d.id);
+  const flags=[...g.stops,...g.checks,...(g.level==="good"||g.level==="excellent"?g.goods:g.goods.slice(0,2))]
+    .map(s=>{const ic=s.lvl==="bad"?"✕":s.lvl==="okay"?"!":"✓";
+      return `<div class="flag ${s.lvl}"><span class="ic">${ic}</span><span>${s.t}</span></div>`;}).join("");
+
+  const showNeed = num(d.target)>0 && num(d.selling)>0;
+  const need = sellingNeeded(d);
+  const over = targetBasis(d)-num(d.target);
+  const needBlock = showNeed ? (
+      need<=0
+        ? `<div class="need">Your ${usd(num(d.target))} target is below the unavoidable fees &amp; taxes — not reachable at any selling price.</div>`
+        : `<div class="need ${over<=1?"met":""}">${over<=1
+            ? `Hits your ${usd(num(d.target))} target — selling can go up to <b>${usd(need,0)}</b>`
+            : `For your ${usd(num(d.target))} target, get selling to <b>${usd(need,0)}</b> (cut ${usd(over)})`}</div>`
+    ) : "";
+
+  const neg = (d.hasTrade===true && negEquity(d)>0) ? `<div class="hint">Rolled-in negative equity: <b>${usd(negEquity(d))}</b></div>` : "";
+  const showScore = g.score!=null && !g.priceNa;
+
+  return `<div class="card ${g.level}" id="card-${sid}">
+    <div class="card-h">
+      <div style="flex:1;min-width:0">
+        <input class="name-in" data-deal="${sid}" data-field="name" data-kind="text" value="${esc(d.name)}" aria-label="Deal name"/>
+        <input class="sub-in" data-deal="${sid}" data-field="sub" data-kind="text" value="${esc(d.sub)}" placeholder="VIN / notes" aria-label="VIN or notes"/>
+      </div>
+      <div class="pill ${g.level}">${LWORD[g.level]}</div>
+      <button class="x-deal" data-remove="${sid}" title="Remove this deal" aria-label="Remove deal">×</button>
+    </div>
+
+    <div class="grade ${g.level}">
+      <div class="g-top"><span class="g-word ${g.level==="na"?"lvl-na":""}">${LWORD[g.level]}</span>
+        <span class="g-score">${showScore?clampToBand(g.score,g.level):"–"}<span class="g-100">/100</span></span></div>
+      <div class="g-meter">${meterHTML(g.level)}</div>
+      <div class="g-why">${whyLine(g,d)}</div>
+    </div>
+
+    <div class="dims">${g.dims.map(chipHTML).join("")}</div>
+
+    <div class="stats">
+      <div class="stat"><div class="s-lab">Cash OTD</div><div class="s-val mono">${usd(cashOTD(d))}</div></div>
+      <div class="stat"><div class="s-lab">Financed</div><div class="s-val mono big">${usd(financed(d))}</div></div>
+      <div class="stat"><div class="s-lab">${num(d.apr)===0?"Per mo (0%)":"Per mo @ "+num(d.apr)+"%"}</div><div class="s-val mono big">${usd(payment(d),2)}</div></div>
+    </div>
+    ${neg}
+    ${needBlock}
+
+    <div class="fields">
+      <div class="fgroup">
+        <div class="fg-lab">Vehicle &amp; benchmarks</div>
+        ${rowHTML(d.id,[{lab:"Condition",k:"condition",type:"select",kind:"text",opts:[{v:"new",t:"New"},{v:"used",t:"Used"}]},
+                        {lab:"Selling price",k:"selling"}],d)}
+        ${rowHTML(d.id,[{lab:"MSRP / sticker",k:"msrp",bench:"benchmark"},{lab:"Market / fair price",k:"market",bench:"optional"}],d)}
+        ${rowHTML(d.id,[{lab:"Manufacturer incentives",k:"incentives",bench:"rebate",full:true}],d)}
+      </div>
+      <div class="fgroup">
+        <div class="fg-lab">Fees &amp; tax</div>
+        ${rowHTML(d.id,[{lab:"Doc / proc",k:"doc"},{lab:"Government",k:"gov"}],d)}
+        ${rowHTML(d.id,[{lab:"Tax",k:"tax",full:true}],d)}
+        ${rowHTML(d.id,[{lab:"Tax rate",k:"taxRate",pct:true}],d)}
+      </div>
+      <div class="fgroup">
+        <div class="fg-lab">Trade-in</div>
+        <label class="inline-toggle"><input type="checkbox" data-deal="${sid}" data-bool="hasTrade" ${d.hasTrade===true?"checked":""}/> I'm trading in a vehicle</label>
+        ${d.hasTrade===true ? `
+        ${rowHTML(d.id,[{lab:"Trade allowance",k:"tradeAllow"},{lab:"Your trade value (ACV)",k:"tradeAcv",bench:"KBB"}],d)}
+        ${rowHTML(d.id,[{lab:"Loan payoff",k:"payoff",full:true}],d)}
+        <label class="inline-toggle"><input type="checkbox" data-deal="${sid}" data-bool="tradeTaxCredit" ${d.tradeTaxCredit!==false?"checked":""}/> My state credits sales tax on the trade-in (uncheck for CA/HI/VA/DC)</label>` : ""}
+      </div>
+      <div class="fgroup">
+        <div class="fg-lab">Products (optional)</div>
+        ${rowHTML(d.id,[{lab:"VSC / warranty",k:"vsc"},{lab:"GAP",k:"gap"}],d)}
+        ${rowHTML(d.id,[{lab:"Other add-on",k:"other",full:true}],d)}
+        <label class="inline-toggle"><input type="checkbox" data-deal="${sid}" data-bool="otherItem" ${d.otherItem?"checked":""}/> Other add-on is itemized on the order</label>
+      </div>
+      <div class="fgroup">
+        <div class="fg-lab">Financing</div>
+        ${rowHTML(d.id,[{lab:"Credit tier",k:"creditTier",type:"select",kind:"text",full:true,
+            opts:Object.keys(TIER_LABELS).map(k=>({v:k,t:TIER_LABELS[k]}))}],d)}
+        ${rowHTML(d.id,[{lab:"APR %",k:"apr",pct:true},{lab:"Term",k:"term",type:"select",
+            opts:[36,48,60,72,84].map(m=>({v:m,t:m+" mo"}))}],d)}
+        ${rowHTML(d.id,[{lab:"Cash down",k:"cashDown"},{lab:"Target financed",k:"target",bench:"optional"}],d)}
+      </div>
+    </div>
+
+    <div class="flags">${flags}</div>
+  </div>`;
+}
+
+let focused=null;
+function captureFocus(){
+  const a=document.activeElement;
+  focused = a && a.dataset && a.dataset.field
+    ? {deal:a.dataset.deal,field:a.dataset.field,raw:(typeof a.value==="string"?a.value:null),pos:(()=>{try{return a.selectionStart;}catch(e){return null;}})()}
+    : null;
+}
+function restoreFocus(){
+  if(!focused) return;
+  const el=document.querySelector(`[data-deal="${focused.deal}"][data-field="${focused.field}"]`);
+  if(!el) return;
+  el.focus();
+  // Preserve exactly what the user typed (incl. a trailing "." or an empty field) so the
+  // keystroke re-render never reformats the field they're actively editing. The model already
+  // holds num(raw); only the displayed string is restored.
+  if(el.tagName==="INPUT" && focused.raw!=null && el.value!==focused.raw) el.value=focused.raw;
+  if(focused.pos!=null){ try{el.setSelectionRange(focused.pos,focused.pos);}catch(e){} }
+}
+
+function render(){
+  captureFocus();
+  $("#grid").innerHTML = state.deals.map(cardHTML).join("");
+  bindFields();
+  overall(); renderCombined();
+  restoreFocus();
+}
+
+function bindFields(){
+  $$('#grid input[data-field],#grid select[data-field]').forEach(el=>{
+    const evt = el.tagName==="SELECT"?"change":"input";
+    el.addEventListener(evt,()=>{
+      const d=state.deals.find(x=>x.id===el.dataset.deal); if(!d) return;
+      const kind = el.dataset.kind;
+      d[el.dataset.field] = (kind==="text") ? el.value : num(el.value);
+      if(el.dataset.field==="tax") d.taxAuto=false;
+      if(el.tagName==="SELECT"){ render(); save(); }
+      else { render(); save(); }
+    });
+  });
+  $$('#grid input[data-bool]').forEach(el=>{
+    el.addEventListener("change",()=>{
+      const d=state.deals.find(x=>x.id===el.dataset.deal); if(!d) return;
+      d[el.dataset.bool]=el.checked; render(); save();
+    });
+  });
+  $$('#grid [data-tax]').forEach(b=>{
+    b.addEventListener("click",()=>{ const d=state.deals.find(x=>x.id===b.dataset.tax); if(!d)return;
+      if(d.taxAuto) d.tax=+estTax(d).toFixed(2);   // seed manual entry from the current estimate
+      d.taxAuto=!d.taxAuto; render(); save(); });
+  });
+  $$('#grid [data-remove]').forEach(b=>{
+    b.addEventListener("click",()=>{
+      if(state.deals.length<=1){ flash("Keep at least one deal"); return; }
+      const d=state.deals.find(x=>x.id===b.dataset.remove);
+      if(!confirm(`Remove "${d?d.name:"this deal"}"? This can't be undone.`)) return;
+      state.deals=state.deals.filter(x=>x.id!==b.dataset.remove); render(); save();
+    });
+  });
+}
+
+function overall(){
+  const grades=state.deals.map(gradeDeal);
+  const ranks=grades.map(g=>LRANK[g.level]).filter(Boolean);
+  const pfDone=PREFLIGHT.every(p=>state.preflight[p.id]);
+  let lvl="na", txt="—", sub="Add a deal and start typing.";
+  if(ranks.length){
+    const worstRank=Math.min(...ranks);
+    lvl=Object.keys(LRANK).find(k=>LRANK[k]===worstRank);
+    txt=LWORD[lvl];
+    const n=state.deals.length;
+    const best=Math.max(...ranks);
+    const spread = n>1 ? ` · best ${LSHORT[Object.keys(LRANK).find(k=>LRANK[k]===best)]}, worst ${LSHORT[lvl]} of ${n}` : "";
+    if(lvl==="bad") sub=`A hard problem on your weakest deal — see the red flags${spread}`;
+    else if(lvl==="okay") sub=`Close, but tighten the amber items${spread}`;
+    else if(lvl==="good") sub=`Solid${spread}`;
+    else sub=`Strong deal${spread}`;
+    if(!pfDone) sub += ` · ${PREFLIGHT.filter(p=>state.preflight[p.id]).length}/5 pre-flight confirmed`;
+  }
+  const col=`var(--${lvl})`;
+  $("#ov-dot").style.background=col;
+  $("#ov-text").textContent=txt; $("#ov-text").style.color=col;
+  $("#ov-sub").textContent=sub;
+  $("#ov-mo").textContent=usd(state.deals.reduce((s,d)=>s+payment(d),0),0);
+  $("#ov-cash").textContent=usd(state.deals.reduce((s,d)=>s+num(d.cashDown),0),0);
+}
+
+function renderCombined(){
+  const c=$("#combined");
+  if(state.deals.length<2){ c.hidden=true; return; }
+  c.hidden=false;
+  $("#c-count").textContent=`(${state.deals.length} deals)`;
+  $("#c-fin").textContent=usd(state.deals.reduce((s,d)=>s+financed(d),0));
+  $("#c-mo").textContent=usd(state.deals.reduce((s,d)=>s+payment(d),0),2);
+  $("#c-cash").textContent=usd(state.deals.reduce((s,d)=>s+num(d.cashDown),0));
+  $("#c-prod").textContent=usd(state.deals.reduce((s,d)=>s+productSum(d),0));
+}
+
+/* ---- rates panel ---- */
+function renderRates(){
+  const grid=$("#rates-grid");
+  const mk=(cond,label)=>{
+    const t=(state.rates[cond]&&typeof state.rates[cond]==="object")?state.rates[cond]:CONFIG.aprTiers[cond];
+    return `<div>
+      <div class="fg-lab">${esc(label)} — avg APR by tier</div>
+      ${Object.keys(TIER_LABELS).map(k=>`
+        <div class="f">
+          <label>${esc(TIER_LABELS[k])}</label>
+          <div class="inwrap"><input type="text" inputmode="decimal" class="nopre" data-rate="${cond}.${k}" value="${esc(t[k]!=null?t[k]:CONFIG.aprTiers[cond][k])}"/><span class="suf">%</span></div>
+        </div>`).join("")}
+    </div>`;
+  };
+  grid.innerHTML = mk("new","New cars")+mk("used","Used cars");
+  $("#src-note").innerHTML = `Benchmarks as of <b>${esc(CONFIG.asOf)}</b> — ${esc(CONFIG.source)}. Doc-fee cap reflects Texas ($225 presumed-reasonable). GAP fair ≤ $500, VSC fair ≤ $2,500. APR ≤ ${num(state.promoAprMax)}% counts as a subsidized/excellent rate.`;
+  $$('#rates-grid [data-rate]').forEach(el=>{
+    el.addEventListener("input",()=>{ const [c,k]=el.dataset.rate.split("."); if(!state.rates[c])state.rates[c]={}; state.rates[c][k]=num(el.value); render(); save(); });
+  });
+}
+
+/* ---- preflight ---- */
+function renderPreflight(){
+  $("#pf-list").innerHTML = PREFLIGHT.map(p=>`
+    <div class="check-row">
+      <input type="checkbox" id="pf-${p.id}" ${state.preflight[p.id]?"checked":""}/>
+      <label for="pf-${p.id}">${esc(p.t)}<span class="why">${esc(p.w)}</span></label>
+    </div>`).join("");
+  PREFLIGHT.forEach(p=>{
+    $("#pf-"+p.id).addEventListener("change",e=>{ state.preflight[p.id]=e.target.checked; updatePfCount(); overall(); save(); });
+  });
+  updatePfCount();
+}
+function updatePfCount(){ $("#pf-count").textContent=`${PREFLIGHT.filter(p=>state.preflight[p.id]).length} / ${PREFLIGHT.length}`; }
+
+/* ---- panels ---- */
+$$("[data-toggle]").forEach(h=>{
+  h.setAttribute("role","button"); h.setAttribute("tabindex","0");
+  const toggle=()=>{
+    const id=h.dataset.toggle, el=document.getElementById(id);
+    el.classList.toggle("collapsed"); state.panels[id]=!el.classList.contains("collapsed"); save();
+  };
+  h.addEventListener("click",toggle);
+  h.addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); toggle(); } });
+});
+function applyPanels(){
+  ["rates","preflight","posture"].forEach(id=>{ const el=document.getElementById(id); if(!el)return;
+    if(state.panels[id]) el.classList.remove("collapsed"); else el.classList.add("collapsed"); });
+}
+
+/* ---- actions ---- */
+let nextId=100;
+$("#add").addEventListener("click",()=>{ state.deals.push(blankDeal("d"+(nextId++))); render(); save(); });
+$("#reset").addEventListener("click",()=>{ state.deals=seedDeals(); state.preflight={}; render(); renderPreflight(); save(); });
+$("#stress").addEventListener("click",()=>{ state.deals.forEach(d=>{ if(num(d.apr)===0) d.apr=6.9; }); render(); save(); flash("APR set to 6.9% — re-checking grades"); });
+$("#scrub").addEventListener("click",()=>{
+  if(!confirm("Replace all deals with neutral placeholders? This clears your real numbers from the page (and from this device's saved copy).")) return;
+  state.deals=neutralize(); state.preflight={}; render(); renderPreflight(); save(); flash("Personal data scrubbed");
+});
+
+let flashTimer=null;
+function flash(msg){ const n=$("#save-note"); n.textContent=msg; clearTimeout(flashTimer); flashTimer=setTimeout(()=>{ n.textContent = LS?"Changes save on this device":"Session only (won't persist)"; },1800); }
+
+/* ---- persistence (v2 schema) ---- */
+const KEY="dealdesk:v2";
+function hasLS(){ try{ localStorage.setItem("__t","1"); localStorage.removeItem("__t"); return true; }catch(e){ return false; } }
+const LS=hasLS();
+function save(){
+  if(!LS){ $("#save-note").textContent="Session only (won't persist)"; return; }
+  try{ localStorage.setItem(KEY, JSON.stringify({deals:state.deals,rates:state.rates,promoAprMax:state.promoAprMax,preflight:state.preflight,panels:state.panels,nextId}));
+       $("#save-note").textContent="Saved on this device"; }
+  catch(e){ $("#save-note").textContent="Couldn't save"; }
+}
+function safeId(x){ return (typeof x==="string" && /^[A-Za-z0-9_-]{1,40}$/.test(x)) ? x : null; }
+function validRates(r){
+  if(!r||typeof r!=="object") return null;
+  const out={};
+  for(const cond of ["new","used"]){
+    const src=r[cond]; if(!src||typeof src!=="object") return null;
+    out[cond]={};
+    for(const tier of Object.keys(TIER_LABELS)){
+      const v=Number(src[tier]);
+      out[cond][tier]= (isFinite(v)&&v>=0&&v<100) ? v : CONFIG.aprTiers[cond][tier];
+    }
+  }
+  return out;
+}
+function load(){
+  if(!LS){ $("#save-note").textContent="Session only (won't persist)"; return; }
+  try{
+    const raw=localStorage.getItem(KEY); if(!raw) return;
+    const b=JSON.parse(raw);
+    if(Array.isArray(b.deals) && b.deals.length){
+      if(typeof b.nextId==="number" && b.nextId>nextId) nextId=b.nextId;   // restore counter before minting ids
+      const used=new Set();
+      state.deals=b.deals.filter(d=>d&&typeof d==="object").map(d=>{
+        let id=safeId(d.id); if(!id||used.has(id)) id="d"+(nextId++); used.add(id);
+        const merged=Object.assign(blankDeal(id), d); merged.id=id; return merged;   // sanitized id wins
+      });
+      nextId=Math.max(nextId, 100, ...state.deals.map(d=>{const m=/^d(\d+)$/.exec(d.id);return m?+m[1]+1:0;}));
+    }
+    const vr=validRates(b.rates); if(vr) state.rates=vr;
+    if(typeof b.promoAprMax==="number" && isFinite(b.promoAprMax)) state.promoAprMax=b.promoAprMax;
+    if(b.preflight && typeof b.preflight==="object") state.preflight=b.preflight;
+    if(b.panels && typeof b.panels==="object") state.panels=b.panels;
+  }catch(e){ /* stale/corrupt blob — ignore, fall back to seed */ }
+}
+
+(function init(){
+  load();
+  try{ renderRates(); renderPreflight(); render(); applyPanels(); }
+  catch(e){
+    // a corrupt saved blob slipped through validation — reset to a clean seed rather than blank the page
+    state={ deals:seedDeals(), rates:structuredClone(CONFIG.aprTiers), promoAprMax:CONFIG.promoAprMax, preflight:{}, panels:{rates:false,preflight:true,posture:false} };
+    renderRates(); renderPreflight(); render(); applyPanels();
+  }
+})();
+</script>
+</body>
+</html>
